@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -147,7 +147,7 @@ async def handle_message(
         logger.error(
             "LLM extraction failed for session %s at %s: %s",
             session.id,
-            datetime.now(timezone.utc).isoformat(),
+            datetime.utcnow().isoformat(),
             exc,
         )
         return FALLBACK_MESSAGES.get(lang, FALLBACK_MESSAGES["FR"])
@@ -185,7 +185,7 @@ async def handle_message(
         logger.error(
             "LLM response failed for session %s at %s: %s",
             session.id,
-            datetime.now(timezone.utc).isoformat(),
+            datetime.utcnow().isoformat(),
             exc,
         )
         return FALLBACK_MESSAGES.get(lang, FALLBACK_MESSAGES["FR"])
@@ -198,7 +198,7 @@ async def _complete_qualification(
     db: AsyncSession,
 ) -> None:
     """Persist qualification data and compute initial score."""
-    now = datetime.now(timezone.utc)
+    now = datetime.utcnow()
 
     # Update the existing Utilisateur record with qualification data
     prospect.nom_complet = fields.get("name")

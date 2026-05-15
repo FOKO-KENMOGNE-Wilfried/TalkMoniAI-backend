@@ -1,5 +1,6 @@
 .env
 TalkMoniVenv
+TalkMoniAI
 alembic
 .pytest_cache
 _pycache_

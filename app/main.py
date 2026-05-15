@@ -64,20 +64,17 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """
-    Catch all unhandled exceptions, emit a single-line JSON log to stdout,
-    and return HTTP 500 to the client.
-    """
+    tb = traceback.format_exc()
     error_log = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "level": "ERROR",
         "message": str(exc),
         "path": request.url.path,
-        "trace": traceback.format_exc(),
+        "trace": tb,
     }
-    # Single-line JSON to stdout — no newlines inside the JSON value
     print(json.dumps(error_log), flush=True)
-
+    # Also print raw traceback so uvicorn captures it in stderr
+    print(tb, file=__import__('sys').stderr, flush=True)
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error"},

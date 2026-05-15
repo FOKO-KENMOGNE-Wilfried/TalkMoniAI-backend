@@ -10,7 +10,7 @@ Endpoints:
 import json
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -111,7 +111,7 @@ async def lexifinance(
         language=body.language,
         used_fallback=used_fallback,
         response_latency_ms=max(1, latency_ms),
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.utcnow(),
     )
     db.add(log)
 
@@ -238,7 +238,7 @@ async def coach(
         utilisateur_id=body.prospect_id,
         advice_items=[a.model_dump() for a in advice_items],
         language=lang,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.utcnow(),
     )
     db.add(record)
 

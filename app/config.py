@@ -20,7 +20,7 @@ from pydantic import field_validator
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
-    ANTHROPIC_API_KEY: str
+    GEMINI_API_KEY: str
     DATABASE_URL: str = "sqlite+aiosqlite:///./finamboa.db"
     OCR_ENGINE: Literal["tesseract", "gpt-vision"] = "tesseract"
     ENVIRONMENT: Literal["development", "production"] = "development"

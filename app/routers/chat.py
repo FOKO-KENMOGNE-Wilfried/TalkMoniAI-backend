@@ -13,7 +13,7 @@ FK constraint is satisfied during the MVP demo phase.
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -87,7 +87,7 @@ async def create_session(db: Annotated[AsyncSession, Depends(get_db)]):
     Create a new chat session and return its UUID.
     Requirement 1.1
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.utcnow()
     session_id = str(uuid.uuid4())
 
     # Create a placeholder Utilisateur (prospect) to satisfy the FK
@@ -118,7 +118,7 @@ async def create_session(db: Annotated[AsyncSession, Depends(get_db)]):
     greeting = Message(
         id=str(uuid.uuid4()),
         conversation_id=session_id,
-        emetteur="assistant",
+        emetteur="agent",
         contenu=(
             "Bonjour ! Je suis ProspectBot, votre assistant financier FinaMboa. "
             "Je vais vous aider à découvrir nos produits financiers. "
@@ -157,10 +157,9 @@ async def send_message(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Session not found.")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.utcnow()
     last_active = conversation.last_active_at
-    if last_active.tzinfo is None:
-        last_active = last_active.replace(tzinfo=timezone.utc)
+    # Both are naive UTC — compare directly
     delta = (now - last_active).total_seconds()
     if delta > 86400:  # 24 hours
         raise HTTPException(
@@ -198,12 +197,12 @@ async def send_message(
         emetteur="assistant",
         contenu=ai_response,
         type_message="text",
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.utcnow(),
     )
     db.add(assistant_msg)
 
     # Update session activity timestamp
-    conversation.last_active_at = datetime.now(timezone.utc)
+    conversation.last_active_at = datetime.utcnow()
 
     return MessageResponse(session_id=body.session_id, response=ai_response)
 
