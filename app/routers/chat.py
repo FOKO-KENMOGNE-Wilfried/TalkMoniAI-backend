@@ -1,15 +1,16 @@
 """
 Chat router — Requirements 1, 2, 3
 
-Endpoints:
-  POST   /chat/session                              — create a new session
-  POST   /chat/message                              — send a message
-  GET    /chat/session/{session_id}/history         — retrieve message history
-  POST   /chat/session/{session_id}/upload          — upload a MoMo screenshot
+Endpoints (original):
+  POST   /api/chat/session                              — create a new session
+  POST   /api/chat/message                              — send a message
+  GET    /api/chat/session/{session_id}/history         — retrieve message history
+  POST   /api/chat/session/{session_id}/upload          — upload a MoMo screenshot
 
-Note: The ORM uses Conversation (session) and Utilisateur (prospect).
-A placeholder Utilisateur is created alongside each new Conversation so the
-FK constraint is satisfied during the MVP demo phase.
+Frontend contract endpoints (conversations_router):
+  POST   /api/conversations                             — create conversation (alias)
+  POST   /api/conversations/{id}/messages               — send message (alias)
+  GET    /api/conversations/{id}/messages               — get messages
 """
 
 import uuid
@@ -26,8 +27,8 @@ from app.db.models import Conversation, Message, Utilisateur
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
-# Alias router for the frontend contract: /api/conversations/:id/messages
-conversations_router = APIRouter(prefix="/api/conversations", tags=["Chat"])
+# Frontend contract router — all /api/conversations/* endpoints
+conversations_router = APIRouter(prefix="/api/conversations", tags=["Conversations"])
 
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png"}
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -69,6 +70,31 @@ class HistoryResponse(BaseModel):
 class ConversationMessagesResponse(BaseModel):
     """Shape expected by GET /api/conversations/:id/messages (README §3.2.1)."""
     messages: list[ChatMessage]
+
+
+class ConversationCreateResponse(BaseModel):
+    """Shape returned by POST /api/conversations."""
+    id: str
+    utilisateur_id: str
+    agent_type: str
+    statut: str
+    language: str
+    created_at: str
+
+
+class SendMessageRequest(BaseModel):
+    """Body for POST /api/conversations/{id}/messages."""
+    message: str = Field(..., min_length=1, max_length=1000)
+
+
+class SendMessageResponse(BaseModel):
+    """Response from POST /api/conversations/{id}/messages."""
+    id: str
+    conversation_id: str
+    emetteur: str
+    contenu: str
+    type_message: str
+    timestamp: str
 
 
 class UploadResponse(BaseModel):
@@ -311,9 +337,134 @@ async def upload_screenshot(
 
 
 # ---------------------------------------------------------------------------
-# Alias endpoint — matches the frontend contract from README §3.2.1
-# GET /api/conversations/{conversation_id}/messages
+# Frontend contract endpoints — /api/conversations/*
 # ---------------------------------------------------------------------------
+
+@conversations_router.post("", response_model=ConversationCreateResponse, status_code=201)
+async def create_conversation(db: Annotated[AsyncSession, Depends(get_db)]):
+    """
+    Create a new conversation (session).
+    Frontend calls: POST /api/conversations
+    Returns the conversation object with its id.
+    """
+    now = datetime.utcnow()
+    session_id = str(uuid.uuid4())
+
+    utilisateur = Utilisateur(
+        id=str(uuid.uuid4()),
+        telephone=f"demo_{session_id[:8]}",
+        role="prospect",
+        langue="fr",
+        created_at=now,
+    )
+    db.add(utilisateur)
+    await db.flush()
+
+    conversation = Conversation(
+        id=session_id,
+        utilisateur_id=utilisateur.id,
+        agent_type="ProspectBot",
+        statut="active",
+        demarree=now,
+        language="FR",
+        last_active_at=now,
+    )
+    db.add(conversation)
+    await db.flush()
+
+    # Opening greeting
+    greeting = Message(
+        id=str(uuid.uuid4()),
+        conversation_id=session_id,
+        emetteur="agent",
+        contenu=(
+            "Bonjour ! Je suis ProspectBot, votre assistant financier FinaMboa. "
+            "Je vais vous aider à découvrir nos produits financiers. "
+            "Puis-je avoir votre nom complet ?"
+        ),
+        type_message="text",
+        timestamp=now,
+    )
+    db.add(greeting)
+
+    return ConversationCreateResponse(
+        id=session_id,
+        utilisateur_id=utilisateur.id,
+        agent_type="ProspectBot",
+        statut="active",
+        language="FR",
+        created_at=now.isoformat(),
+    )
+
+
+@conversations_router.post("/{conversation_id}/messages", response_model=SendMessageResponse)
+async def send_conversation_message(
+    conversation_id: str,
+    body: SendMessageRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """
+    Send a message in a conversation and get the AI response.
+    Frontend calls: POST /api/conversations/{id}/messages
+    Returns the assistant's reply as a message object.
+    """
+    if not body.message.strip():
+        raise HTTPException(status_code=422, detail="Message must not be empty.")
+
+    result = await db.execute(
+        select(Conversation).where(Conversation.id == conversation_id)
+    )
+    conversation = result.scalar_one_or_none()
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    now = datetime.utcnow()
+    delta = (now - conversation.last_active_at).total_seconds()
+    if delta > 86400:
+        raise HTTPException(status_code=404, detail="Conversation has expired.")
+
+    # Persist user message
+    user_msg = Message(
+        id=str(uuid.uuid4()),
+        conversation_id=conversation_id,
+        emetteur="user",
+        contenu=body.message,
+        type_message="text",
+        timestamp=now,
+    )
+    db.add(user_msg)
+    await db.flush()
+
+    # Get AI response
+    try:
+        from app.agents.prospect_bot import handle_message
+        ai_text = await handle_message(
+            session=conversation, user_message=body.message, db=db
+        )
+    except Exception:
+        ai_text = "Je traite votre demande. Veuillez patienter."
+
+    reply_time = datetime.utcnow()
+    assistant_msg = Message(
+        id=str(uuid.uuid4()),
+        conversation_id=conversation_id,
+        emetteur="agent",
+        contenu=ai_text,
+        type_message="text",
+        timestamp=reply_time,
+    )
+    db.add(assistant_msg)
+    conversation.last_active_at = reply_time
+
+    return SendMessageResponse(
+        id=assistant_msg.id,
+        conversation_id=conversation_id,
+        emetteur="agent",
+        contenu=ai_text,
+        type_message="text",
+        timestamp=reply_time.isoformat(),
+    )
+
 
 @conversations_router.get("/{conversation_id}/messages", response_model=ConversationMessagesResponse)
 async def get_conversation_messages(
@@ -322,14 +473,12 @@ async def get_conversation_messages(
 ):
     """
     Return all messages for a conversation ordered by timestamp ascending.
-    Matches the frontend contract: GET /api/conversations/:id/messages
-    Response uses DB field names: emetteur, contenu, type_message, timestamp.
+    Frontend calls: GET /api/conversations/{id}/messages
     """
     result = await db.execute(
         select(Conversation).where(Conversation.id == conversation_id)
     )
-    conversation = result.scalar_one_or_none()
-    if conversation is None:
+    if result.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
     msgs_result = await db.execute(

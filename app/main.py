@@ -110,3 +110,9 @@ try:
     app.include_router(dashboard.router)
 except ImportError:
     pass  # dashboard router not yet implemented
+
+try:
+    from app.routers import users
+    app.include_router(users.router)
+except ImportError:
+    pass  # users router not yet implemented
